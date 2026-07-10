@@ -4,18 +4,14 @@ import os from "node:os";
 import path from "node:path";
 
 import {
-  createClaudeProvider,
-  createCodexProvider,
-  createLocalAgentRuntime
+  createDefaultLocalAgentRuntime
 } from "@tutti-os/agent-acp-kit";
-import { loadTuttiAgentSkillContext } from "@tutti-os/agent-acp-kit/tutti";
+import {
+  loadTuttiAgentProviderCatalog,
+  loadTuttiAgentSkillContext
+} from "@tutti-os/agent-acp-kit/tutti";
 
 export const CHOICES = ["A", "B", "C", "D", "E"];
-export const PROVIDERS = [
-  { id: "claude", label: "Claude Code", create: createClaudeProvider },
-  { id: "codex", label: "Codex", create: createCodexProvider }
-];
-
 const PATTERNS = [
   "bowl",
   "fridge",
@@ -74,34 +70,31 @@ const FALLBACK_EN = [
   "Get something warm with vegetables"
 ];
 
-const runtime = createLocalAgentRuntime({
-  providers: PROVIDERS.map((provider) => provider.create())
-});
+const runtime = createDefaultLocalAgentRuntime();
 
 export async function detectAgentProviders(options = {}) {
-  const detected = await runtime.detect({
+  const detectContext = {
     cwd: options.cwd || process.env.TUTTI_WORKSPACE_ROOT || process.cwd(),
     env: process.env,
     refresh: options.refresh
+  };
+  const catalog = await loadTuttiAgentProviderCatalog({
+    runtime,
+    detectContext,
+    env: process.env
   });
-  const byId = new Map(detected.map((entry) => [entry.provider, entry]));
-  const providers = PROVIDERS.map((provider) => {
-    const entry = byId.get(provider.id);
-    const result = entry?.result || null;
-    const unavailableAuth = ["missing", "expired"].includes(result?.authState || "");
-    const available = Boolean(result) && result.supported !== false && !unavailableAuth;
+  const providers = catalog.providers.map((provider) => {
+    const available =
+      provider.runtimeSupported &&
+      provider.availability.status === "available";
     return {
-      id: provider.id,
-      label: provider.label,
+      id: provider.providerId,
+      label: provider.displayName,
       available,
-      version: result?.version || "",
-      executablePath: result?.executablePath || "",
-      authState: result?.authState || "missing",
-      unsupportedReason: result?.unsupportedReason || "",
-      models: Array.isArray(result?.models) ? result.models : []
+      unsupportedReason: provider.availability.detail || ""
     };
   });
-  const defaultProvider = providers.find((provider) => provider.available)?.id || "";
+  const defaultProvider = selectProvider(providers, catalog.defaultProviderId)?.id || "";
   return { providers, defaultProvider };
 }
 
@@ -120,7 +113,7 @@ export async function generateCards(input) {
     const detection = await detectAgentProviders({ cwd: input.cwd });
     const provider = selectProvider(detection.providers, input.provider);
     if (!provider) {
-      throw new Error("No available Claude Code or Codex provider");
+      throw new Error("No available Tutti agent provider");
     }
     const { cards, metadata } = await generateCardsWithAgent({
       question,
@@ -205,7 +198,6 @@ async function generateCardsWithAgent(input) {
 }
 
 async function loadTuttiContext(input) {
-  if (!process.env.TUTTI_CLI) return { skillManifest: [] };
   try {
     return await loadTuttiAgentSkillContext({
       provider: input.provider,
