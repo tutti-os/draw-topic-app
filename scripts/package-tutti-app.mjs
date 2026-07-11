@@ -38,7 +38,7 @@ await writeFile(
     "",
     "- `bootstrap.sh` starts `server.mjs` through `$TUTTI_APP_NODE`.",
     "- `/healthz` is the runtime healthcheck.",
-    "- `card-agent.mjs` uses `@tutti-os/agent-acp-kit` to detect and run Claude Code or Codex, with local fallback.",
+    "- `card-agent.mjs` uses `@tutti-os/agent-acp-kit` to discover and run Tutti-visible local agents, with standalone and local-card fallbacks.",
     "- `static/` contains the browser app.",
     "- `node_modules/` contains the packaged runtime dependency closure.",
     "- `icon.png` and `icon.svg` contain the app icon assets.",
