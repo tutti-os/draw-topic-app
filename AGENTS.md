@@ -40,8 +40,8 @@ or framework dependencies unless a future requirement truly needs them.
   `TUTTI_APP_PORT`; it must fail if the port is missing.
 - Runtime package files are read-only.
 - Browser state uses `localStorage`.
-- `GET /api/providers` detects available Claude Code and Codex providers through
-  `@tutti-os/agent-acp-kit`.
+- `GET /api/agents` discovers the current exact Agent Targets through
+  `@tutti-os/agent-acp-kit`; provider ids are runtime metadata, not selection ids.
 - `POST /api/draw` uses `@tutti-os/agent-acp-kit` from the Node server for
   app-owned local agent execution. It must keep a local fallback for ordinary
   browser development and agent/runtime failures.

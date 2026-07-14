@@ -517,9 +517,9 @@ let pinnedChoice = "";
 let selectedDealingHint = "";
 let dealingHintRotationId = 0;
 let dealingHintStartedAt = 0;
-let providerOptions = [];
-let selectedProviderId = "";
-let providerMenuOpen = false;
+let agentOptions = [];
+let selectedAgentTargetId = "";
+let agentMenuOpen = false;
 
 const elements = {
   table: document.querySelector("#card-table"),
@@ -542,10 +542,10 @@ const elements = {
 await loadMessages();
 locale = normalizeLocale(await detectLocale());
 document.documentElement.lang = locale;
-await loadProviders();
 currentAnswers = buildFallbackAnswers("");
 bindEvents();
 render();
+await loadAgents();
 subscribeHostLocale();
 writeHostLog("draw-topic-app.loaded", { locale });
 
@@ -584,30 +584,34 @@ function bindEvents() {
     await deal(currentQuestion);
   });
 
-  elements.providerTrigger.addEventListener("click", (event) => {
+  elements.providerTrigger.addEventListener("click", async (event) => {
     event.stopPropagation();
-    if (stage === "dealing" || providerOptions.length === 0) return;
-    providerMenuOpen = !providerMenuOpen;
-    renderProviders();
+    if (stage === "dealing") return;
+    await loadAgents({ preserveSelection: true, refresh: true });
+    if (agentOptions.length === 0) return;
+    agentMenuOpen = !agentMenuOpen;
+    renderAgents();
   });
 
-  elements.providerTrigger.addEventListener("keydown", (event) => {
+  elements.providerTrigger.addEventListener("keydown", async (event) => {
     if (!["Enter", " ", "ArrowDown"].includes(event.key)) return;
     event.preventDefault();
-    if (stage === "dealing" || providerOptions.length === 0) return;
-    providerMenuOpen = true;
-    renderProviders();
+    if (stage === "dealing") return;
+    await loadAgents({ preserveSelection: true, refresh: true });
+    if (agentOptions.length === 0) return;
+    agentMenuOpen = true;
+    renderAgents();
     elements.providerMenu.querySelector('[role="option"]')?.focus();
   });
 
   elements.providerMenu.addEventListener("click", (event) => {
     event.stopPropagation();
     const option =
-      event.target instanceof Element ? event.target.closest("[data-provider-id]") : null;
+      event.target instanceof Element ? event.target.closest("[data-agent-target-id]") : null;
     if (!option) return;
-    selectedProviderId = option.dataset.providerId || "";
-    providerMenuOpen = false;
-    renderProviders();
+    selectedAgentTargetId = option.dataset.agentTargetId || "";
+    agentMenuOpen = false;
+    renderAgents();
   });
 
   elements.providerMenu.addEventListener("keydown", (event) => {
@@ -616,7 +620,7 @@ function bindEvents() {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      closeProviderMenu();
+      closeAgentMenu();
       elements.providerTrigger.focus();
     } else if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -630,7 +634,7 @@ function bindEvents() {
   });
 
   document.addEventListener("click", () => {
-    closeProviderMenu();
+    closeAgentMenu();
   });
 
   for (const choice of choices) {
@@ -649,9 +653,9 @@ function bindEvents() {
   }
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && providerMenuOpen) {
+    if (event.key === "Escape" && agentMenuOpen) {
       event.preventDefault();
-      closeProviderMenu();
+      closeAgentMenu();
       return;
     }
     if (event.key === "Escape") reset();
@@ -697,6 +701,7 @@ async function deal(requestedQuestion = elements.input.value.trim()) {
       winningChoice = pickWinningChoice(`${question}:${JSON.stringify(payload.cards)}`);
       writeHostLog("draw-topic-app.agent_cards", {
         source: payload.source || "unknown",
+        agentTargetId: payload.agentTargetId || selectedAgentTargetId || "",
         provider: payload.provider || "",
         fallback: payload.source === "local-fallback",
         fallbackReason: payload.fallbackReason || "",
@@ -852,13 +857,14 @@ function stopDealMotion() {
 }
 
 async function fetchCards(question) {
+  await loadAgents({ preserveSelection: true, refresh: true });
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), drawRequestTimeoutMs);
   try {
     const response = await fetch("/api/draw", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, locale, provider: selectedProviderId }),
+      body: JSON.stringify({ question, locale, agentTargetId: selectedAgentTargetId }),
       signal: controller.signal,
     });
     if (!response.ok) throw new Error(`Draw request failed with ${response.status}`);
@@ -870,69 +876,80 @@ async function fetchCards(question) {
   }
 }
 
-async function loadProviders() {
+async function loadAgents(options = {}) {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 5000);
   try {
-    const response = await fetch("/api/providers");
-    if (!response.ok) throw new Error(`Provider request failed with ${response.status}`);
+    const response = await fetch(options.refresh ? "/api/agents?refresh=1" : "/api/agents", {
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`Agent request failed with ${response.status}`);
     const payload = await response.json();
-    providerOptions = Array.isArray(payload.providers)
-      ? payload.providers.filter((provider) => provider.available)
+    const nextAgentOptions = Array.isArray(payload.agents)
+      ? payload.agents.filter((agent) => agent.available)
       : [];
-    selectedProviderId =
-      providerOptions.find((provider) => provider.id === payload.defaultProvider)?.id ||
-      providerOptions[0]?.id ||
+    const previousSelection = options.preserveSelection ? selectedAgentTargetId : "";
+    agentOptions = nextAgentOptions;
+    selectedAgentTargetId =
+      agentOptions.find((agent) => agent.agentTargetId === previousSelection)?.agentTargetId ||
+      agentOptions.find((agent) => agent.agentTargetId === payload.defaultAgentTargetId)?.agentTargetId ||
+      agentOptions[0]?.agentTargetId ||
       "";
   } catch (error) {
-    providerOptions = [];
-    selectedProviderId = "";
-    writeHostLog("draw-topic-app.providers_failed", { message: String(error) });
+    if (!options.preserveSelection) {
+      agentOptions = [];
+      selectedAgentTargetId = "";
+    }
+    writeHostLog("draw-topic-app.agents_failed", { message: String(error) });
+  } finally {
+    window.clearTimeout(timeoutId);
   }
-  renderProviders();
+  renderAgents();
 }
 
-function renderProviders() {
-  if (stage === "dealing") providerMenuOpen = false;
-  const selectedProvider = currentProvider();
-  const hasProviders = providerOptions.length > 0;
-  elements.actions.classList.toggle("has-provider-picker", hasProviders);
-  elements.providerPicker.hidden = !hasProviders;
+function renderAgents() {
+  if (stage === "dealing") agentMenuOpen = false;
+  const selectedAgent = currentAgent();
+  const hasAgents = agentOptions.length > 0;
+  elements.actions.classList.toggle("has-provider-picker", hasAgents);
+  elements.providerPicker.hidden = !hasAgents;
   elements.providerTrigger.disabled = stage === "dealing";
   elements.providerTrigger.setAttribute(
     "aria-label",
-    `${t("app.provider")}: ${selectedProvider?.label || t("app.provider")}`,
+    `${t("app.agent")}: ${selectedAgent?.label || t("app.agent")}`,
   );
-  elements.providerTrigger.setAttribute("aria-expanded", String(providerMenuOpen));
+  elements.providerTrigger.setAttribute("aria-expanded", String(agentMenuOpen));
   elements.providerTrigger.innerHTML = `
-    <span class="provider-trigger-label">${escapeHtml(selectedProvider?.label || t("app.provider"))}</span>
+    <span class="provider-trigger-label">${escapeHtml(selectedAgent?.label || t("app.agent"))}</span>
     <span class="provider-chevron" aria-hidden="true"></span>
   `;
-  elements.providerMenu.hidden = !providerMenuOpen || !hasProviders;
-  elements.providerMenu.innerHTML = providerOptions
+  elements.providerMenu.hidden = !agentMenuOpen || !hasAgents;
+  elements.providerMenu.innerHTML = agentOptions
     .map(
-      (provider) => `
+      (agent) => `
         <button
           class="provider-option"
           type="button"
           role="option"
-          data-provider-id="${escapeAttribute(provider.id)}"
-          aria-selected="${provider.id === selectedProviderId}"
+          data-agent-target-id="${escapeAttribute(agent.agentTargetId)}"
+          aria-selected="${agent.agentTargetId === selectedAgentTargetId}"
         >
           <span class="provider-check" aria-hidden="true">✓</span>
-          <span>${escapeHtml(provider.label)}</span>
+          <span>${escapeHtml(agent.label)}</span>
         </button>
       `,
     )
     .join("");
 }
 
-function currentProvider() {
-  return providerOptions.find((provider) => provider.id === selectedProviderId) || providerOptions[0];
+function currentAgent() {
+  return agentOptions.find((agent) => agent.agentTargetId === selectedAgentTargetId) || agentOptions[0];
 }
 
-function closeProviderMenu() {
-  if (!providerMenuOpen) return;
-  providerMenuOpen = false;
-  renderProviders();
+function closeAgentMenu() {
+  if (!agentMenuOpen) return;
+  agentMenuOpen = false;
+  renderAgents();
 }
 
 function waitForMinimumDealTime(startedAt) {
@@ -1036,7 +1053,7 @@ function renderActions() {
   elements.quickRedrawButton.hidden = stage !== "ready";
   elements.quickRedrawButton.disabled = stage !== "ready";
   elements.quickRedrawButton.textContent = t("app.quickRedraw");
-  renderProviders();
+  renderAgents();
 }
 
 function renderCards() {

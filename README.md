@@ -7,8 +7,8 @@ choice cards, then click cards yourself to reveal playful answers one by one.
 ## Features
 
 - Question input with an idle state matching the reference prompt bar.
-- Dealing state that detects Claude Code and Codex through
-  `@tutti-os/agent-acp-kit`, then uses the selected available provider.
+- Dealing state that discovers the current Tutti Agent Target catalog through
+  `@tutti-os/agent-acp-kit`, then uses the selected exact Agent Target.
 - User-controlled reveal: click a card to flip only that card.
 - Image-viewer-style movement: the clicked card slides into the main position
   while the others move aside.
