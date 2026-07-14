@@ -27,7 +27,10 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/agents") {
-      writeJson(response, await detectAgentTargets({ cwd: workspaceCwd }));
+      writeJson(response, await detectAgentTargets({
+        cwd: workspaceCwd,
+        refresh: url.searchParams.get("refresh") === "1"
+      }));
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/draw") {

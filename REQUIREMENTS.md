@@ -13,7 +13,7 @@ cards to reveal answers one by one.
 - A user enters a question and clicks the draw button.
 - The app enters a dealing state, discovers available Agent Targets through
   `@tutti-os/agent-acp-kit`, and requests card answers from the selected exact
-  Agent identity. Provider metadata is used only to run that Agent's runtime.
+  Agent Target. Provider metadata is used only to run that Agent's runtime.
 - Dealing has a minimum visible duration of 3 seconds. If agent generation does
   not finish within 180 seconds, the server falls back to local card answers.
   The browser request waits up to 210 seconds so it can receive that fallback.

@@ -542,10 +542,10 @@ const elements = {
 await loadMessages();
 locale = normalizeLocale(await detectLocale());
 document.documentElement.lang = locale;
-await loadAgents();
 currentAnswers = buildFallbackAnswers("");
 bindEvents();
 render();
+await loadAgents();
 subscribeHostLocale();
 writeHostLog("draw-topic-app.loaded", { locale });
 
@@ -584,17 +584,21 @@ function bindEvents() {
     await deal(currentQuestion);
   });
 
-  elements.providerTrigger.addEventListener("click", (event) => {
+  elements.providerTrigger.addEventListener("click", async (event) => {
     event.stopPropagation();
-    if (stage === "dealing" || agentOptions.length === 0) return;
+    if (stage === "dealing") return;
+    await loadAgents({ preserveSelection: true, refresh: true });
+    if (agentOptions.length === 0) return;
     agentMenuOpen = !agentMenuOpen;
     renderAgents();
   });
 
-  elements.providerTrigger.addEventListener("keydown", (event) => {
+  elements.providerTrigger.addEventListener("keydown", async (event) => {
     if (!["Enter", " ", "ArrowDown"].includes(event.key)) return;
     event.preventDefault();
-    if (stage === "dealing" || agentOptions.length === 0) return;
+    if (stage === "dealing") return;
+    await loadAgents({ preserveSelection: true, refresh: true });
+    if (agentOptions.length === 0) return;
     agentMenuOpen = true;
     renderAgents();
     elements.providerMenu.querySelector('[role="option"]')?.focus();
@@ -697,6 +701,7 @@ async function deal(requestedQuestion = elements.input.value.trim()) {
       winningChoice = pickWinningChoice(`${question}:${JSON.stringify(payload.cards)}`);
       writeHostLog("draw-topic-app.agent_cards", {
         source: payload.source || "unknown",
+        agentTargetId: payload.agentTargetId || selectedAgentTargetId || "",
         provider: payload.provider || "",
         fallback: payload.source === "local-fallback",
         fallbackReason: payload.fallbackReason || "",
@@ -852,6 +857,7 @@ function stopDealMotion() {
 }
 
 async function fetchCards(question) {
+  await loadAgents({ preserveSelection: true, refresh: true });
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), drawRequestTimeoutMs);
   try {
@@ -870,22 +876,33 @@ async function fetchCards(question) {
   }
 }
 
-async function loadAgents() {
+async function loadAgents(options = {}) {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 5000);
   try {
-    const response = await fetch("/api/agents");
+    const response = await fetch(options.refresh ? "/api/agents?refresh=1" : "/api/agents", {
+      signal: controller.signal,
+    });
     if (!response.ok) throw new Error(`Agent request failed with ${response.status}`);
     const payload = await response.json();
-    agentOptions = Array.isArray(payload.agents)
+    const nextAgentOptions = Array.isArray(payload.agents)
       ? payload.agents.filter((agent) => agent.available)
       : [];
+    const previousSelection = options.preserveSelection ? selectedAgentTargetId : "";
+    agentOptions = nextAgentOptions;
     selectedAgentTargetId =
+      agentOptions.find((agent) => agent.agentTargetId === previousSelection)?.agentTargetId ||
       agentOptions.find((agent) => agent.agentTargetId === payload.defaultAgentTargetId)?.agentTargetId ||
       agentOptions[0]?.agentTargetId ||
       "";
   } catch (error) {
-    agentOptions = [];
-    selectedAgentTargetId = "";
+    if (!options.preserveSelection) {
+      agentOptions = [];
+      selectedAgentTargetId = "";
+    }
     writeHostLog("draw-topic-app.agents_failed", { message: String(error) });
+  } finally {
+    window.clearTimeout(timeoutId);
   }
   renderAgents();
 }

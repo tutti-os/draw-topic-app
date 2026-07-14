@@ -235,6 +235,10 @@ async function generateCardsWithAgent(input) {
 }
 
 async function loadTuttiContext(input) {
+  const detectContext = {
+    cwd: input.cwd,
+    env: process.env
+  };
   const [skillContext, composer] = await Promise.all([
     loadTuttiAgentSkillContext({
       agentTargetId: input.agentTargetId,
@@ -246,7 +250,8 @@ async function loadTuttiContext(input) {
       runtime,
       agentTargetId: input.agentTargetId,
       cwd: input.cwd,
-      env: process.env
+      env: process.env,
+      detectContext
     })
   ]);
   return { ...skillContext, composer };
