@@ -3,7 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { detectAgentProviders, generateCards } from "./card-agent.mjs";
+import { detectAgentTargets, generateCards } from "./card-agent.mjs";
 
 const runtimeDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = process.env.DRAW_TOPIC_PROJECT_ROOT || path.resolve(runtimeDir, "..");
@@ -26,8 +26,8 @@ const server = http.createServer(async (request, response) => {
       writeJson(response, { ok: true });
       return;
     }
-    if (request.method === "GET" && url.pathname === "/api/providers") {
-      writeJson(response, await detectAgentProviders({ cwd: workspaceCwd }));
+    if (request.method === "GET" && url.pathname === "/api/agents") {
+      writeJson(response, await detectAgentTargets({ cwd: workspaceCwd }));
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/draw") {
@@ -42,6 +42,7 @@ const server = http.createServer(async (request, response) => {
         await generateCards({
           question,
           locale: String(body.locale || "zh-CN"),
+          agentTargetId: String(body.agentTargetId || ""),
           provider: String(body.provider || ""),
           cwd: workspaceCwd
         })

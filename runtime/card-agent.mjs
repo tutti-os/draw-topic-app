@@ -7,7 +7,8 @@ import {
   createDefaultLocalAgentRuntime
 } from "@tutti-os/agent-acp-kit";
 import {
-  loadTuttiAgentProviderCatalog,
+  loadTuttiAgentCatalog,
+  loadTuttiAgentComposerOptions,
   loadTuttiAgentSkillContext
 } from "@tutti-os/agent-acp-kit/tutti";
 
@@ -72,37 +73,47 @@ const FALLBACK_EN = [
 
 const runtime = createDefaultLocalAgentRuntime();
 
-export async function detectAgentProviders(options = {}) {
+export async function detectAgentTargets(options = {}) {
   const detectContext = {
     cwd: options.cwd || process.env.TUTTI_WORKSPACE_ROOT || process.cwd(),
     env: process.env,
     refresh: options.refresh
   };
-  const catalog = await loadTuttiAgentProviderCatalog({
+  const catalog = await loadTuttiAgentCatalog({
     runtime,
     detectContext,
     env: process.env
   });
-  const providers = catalog.providers.map((provider) => {
+  const agents = catalog.agents.map((agent) => {
     const available =
-      provider.runtimeSupported &&
-      provider.availability.status === "available";
+      agent.runtimeSupported &&
+      agent.availability.status === "available";
     return {
-      id: provider.providerId,
-      label: provider.displayName,
+      agentTargetId: agent.agentTargetId,
+      providerId: agent.providerId,
+      label: agent.displayName,
       available,
-      unsupportedReason: provider.availability.detail || ""
+      unsupportedReason: agent.availability.detail || ""
     };
   });
-  const defaultProvider = selectProvider(providers, catalog.defaultProviderId)?.id || "";
-  return { providers, defaultProvider };
+  const defaultAgentTargetId =
+    selectAgentTarget(agents, catalog.defaultAgentTargetId)?.agentTargetId || "";
+  return { agents, defaultAgentTargetId };
 }
 
-export function selectProvider(providers, requestedProvider) {
-  const requested = providers.find(
-    (provider) => provider.id === requestedProvider && provider.available
+export function selectAgentTarget(agents, requestedAgentTargetId) {
+  const requested = agents.find(
+    (agent) => agent.agentTargetId === requestedAgentTargetId && agent.available
   );
-  return requested || providers.find((provider) => provider.available) || null;
+  return requested || agents.find((agent) => agent.available) || null;
+}
+
+export function resolveLegacyProvider(agents, providerId) {
+  const matches = agents.filter((agent) => agent.providerId === providerId);
+  if (matches.length > 1) {
+    throw new Error(`Multiple agents use provider ${providerId}; select an exact Agent Target`);
+  }
+  return matches[0]?.available ? matches[0] : null;
 }
 
 export async function generateCards(input) {
@@ -110,21 +121,32 @@ export async function generateCards(input) {
   const locale = String(input.locale || "zh-CN");
   const errors = [];
   try {
-    const detection = await detectAgentProviders({ cwd: input.cwd });
-    const provider = selectProvider(detection.providers, input.provider);
-    if (!provider) {
-      throw new Error("No available Tutti agent provider");
+    const detection = await detectAgentTargets({ cwd: input.cwd });
+    const requestedAgentTargetId = String(input.agentTargetId || "").trim();
+    const legacyProvider = String(input.provider || "").trim();
+    if (requestedAgentTargetId && legacyProvider) {
+      throw new Error("Provide agentTargetId or deprecated provider, not both");
+    }
+    const agent = requestedAgentTargetId
+      ? selectAgentTarget(detection.agents, requestedAgentTargetId)
+      : legacyProvider
+        ? resolveLegacyProvider(detection.agents, legacyProvider)
+        : selectAgentTarget(detection.agents, detection.defaultAgentTargetId);
+    if (!agent || (requestedAgentTargetId && agent.agentTargetId !== requestedAgentTargetId)) {
+      throw new Error("No available Tutti Agent Target");
     }
     const { cards, metadata } = await generateCardsWithAgent({
       question,
       locale,
-      provider: provider.id,
+      agentTargetId: agent.agentTargetId,
+      providerId: agent.providerId,
       cwd: input.cwd
     });
     return {
       ok: true,
       source: "agent-acp-kit",
-      provider: provider.id,
+      agentTargetId: agent.agentTargetId,
+      provider: agent.providerId,
       cards: normalizeCards(cards, question, locale),
       metadata
     };
@@ -149,7 +171,7 @@ async function generateCardsWithAgent(input) {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const tuttiContext = await loadTuttiContext({
-      provider: input.provider,
+      agentTargetId: input.agentTargetId,
       runId,
       cwd: input.cwd || runDir
     });
@@ -159,17 +181,31 @@ async function generateCardsWithAgent(input) {
     ]
       .filter(Boolean)
       .join("\n\n");
+    const permissionMode = tuttiContext.composer?.permissionConfig.modes.find(
+      (mode) => mode.id === tuttiContext.composer.permissionConfig.defaultValue
+    );
     let text = "";
     let sessionId = "";
     let resumeToken = "";
     for await (const event of runtime.run({
       runId,
-      provider: input.provider,
+      provider: input.providerId,
       runtimeKind: "local-agent",
-      runtimeProvider: input.provider,
+      runtimeProvider: input.providerId,
       cwd: runDir,
       prompt,
       systemPrompt,
+      model:
+        tuttiContext.composer?.modelConfig.currentValue ||
+        tuttiContext.composer?.modelConfig.defaultValue ||
+        undefined,
+      reasoning:
+        tuttiContext.composer?.reasoningConfig.currentValue ||
+        tuttiContext.composer?.reasoningConfig.defaultValue ||
+        undefined,
+      permission: permissionMode
+        ? { modeId: permissionMode.id, semantic: permissionMode.semantic }
+        : undefined,
       timeoutMs,
       signal: controller.signal,
       skillManifest: tuttiContext.skillManifest
@@ -182,11 +218,12 @@ async function generateCardsWithAgent(input) {
       }
     }
     const cards = extractCardsFromPayload({ text });
-    if (!cards) throw new Error(`${input.provider} did not return card JSON`);
+    if (!cards) throw new Error(`${input.agentTargetId} did not return card JSON`);
     return {
       cards,
       metadata: {
-        provider: input.provider,
+        agentTargetId: input.agentTargetId,
+        provider: input.providerId,
         sessionId,
         resumeToken
       }
@@ -198,16 +235,21 @@ async function generateCardsWithAgent(input) {
 }
 
 async function loadTuttiContext(input) {
-  try {
-    return await loadTuttiAgentSkillContext({
-      provider: input.provider,
+  const [skillContext, composer] = await Promise.all([
+    loadTuttiAgentSkillContext({
+      agentTargetId: input.agentTargetId,
       agentSessionId: input.runId,
       cwd: input.cwd,
       env: process.env
-    });
-  } catch {
-    return { skillManifest: [] };
-  }
+    }),
+    loadTuttiAgentComposerOptions({
+      runtime,
+      agentTargetId: input.agentTargetId,
+      cwd: input.cwd,
+      env: process.env
+    })
+  ]);
+  return { ...skillContext, composer };
 }
 
 function buildAgentPrompt(question, locale) {

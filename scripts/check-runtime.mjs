@@ -5,17 +5,26 @@ import {
   fallbackCards,
   normalizeCards,
   parseCardsJson,
-  selectProvider
+  resolveLegacyProvider,
+  selectAgentTarget
 } from "../runtime/card-agent.mjs";
 
-const providers = [
-  { id: "claude", available: false },
-  { id: "codex", available: true }
+const agents = [
+  { agentTargetId: "team:writer", providerId: "codex", available: true },
+  { agentTargetId: "team:reviewer", providerId: "codex", available: true },
+  { agentTargetId: "team:offline", providerId: "other", available: false }
 ];
 
-assert.equal(selectProvider(providers, "codex")?.id, "codex");
-assert.equal(selectProvider(providers, "claude")?.id, "codex");
-assert.equal(selectProvider([{ id: "claude", available: false }], "")?.id, undefined);
+assert.equal(selectAgentTarget(agents, "team:reviewer")?.agentTargetId, "team:reviewer");
+assert.equal(selectAgentTarget(agents, "missing")?.agentTargetId, "team:writer");
+assert.equal(selectAgentTarget([agents[2]], "")?.agentTargetId, undefined);
+assert.throws(() => resolveLegacyProvider(agents, "codex"), /Multiple agents use provider/);
+assert.equal(resolveLegacyProvider([agents[0]], "codex")?.agentTargetId, "team:writer");
+assert.throws(
+  () => resolveLegacyProvider([agents[0], { ...agents[1], available: false }], "codex"),
+  /Multiple agents use provider/
+);
+assert.equal(resolveLegacyProvider([{ ...agents[0], available: false }], "codex"), null);
 
 assert.equal(fallbackCards("今天吃什么", "zh-CN").length, CHOICES.length);
 assert.equal(
