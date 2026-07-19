@@ -8,12 +8,14 @@ import { detectAgentTargets, generateCards } from "./card-agent.mjs";
 const runtimeDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = process.env.DRAW_TOPIC_PROJECT_ROOT || path.resolve(runtimeDir, "..");
 const packageDir = process.env.TUTTI_APP_PACKAGE_DIR || projectRoot;
-const workspaceCwd = process.env.TUTTI_WORKSPACE_ROOT || projectRoot;
+const appRuntimeDir = process.env.TUTTI_APP_RUNTIME_DIR || path.join(projectRoot, ".runtime");
 const host = process.env.TUTTI_APP_HOST || process.env.HOST || "127.0.0.1";
 const port = Number.parseInt(process.env.TUTTI_APP_PORT || process.env.PORT || "5173", 10);
 const staticDir = process.env.DRAW_TOPIC_STATIC_DIR || path.join(packageDir, process.env.TUTTI_APP_PACKAGE_DIR ? "static" : "src");
 const localesDir = process.env.DRAW_TOPIC_LOCALES_DIR || path.join(packageDir, "locales");
 const publicDir = process.env.DRAW_TOPIC_PUBLIC_DIR || (process.env.TUTTI_APP_PACKAGE_DIR ? packageDir : path.join(packageDir, "public"));
+
+await fs.mkdir(appRuntimeDir, { recursive: true });
 
 if (!Number.isInteger(port)) {
   throw new Error("A numeric TUTTI_APP_PORT or PORT is required");
@@ -28,7 +30,7 @@ const server = http.createServer(async (request, response) => {
     }
     if (request.method === "GET" && url.pathname === "/api/agents") {
       writeJson(response, await detectAgentTargets({
-        cwd: workspaceCwd,
+        cwd: appRuntimeDir,
         refresh: url.searchParams.get("refresh") === "1"
       }));
       return;
@@ -47,7 +49,8 @@ const server = http.createServer(async (request, response) => {
           locale: String(body.locale || "zh-CN"),
           agentTargetId: String(body.agentTargetId || ""),
           provider: String(body.provider || ""),
-          cwd: workspaceCwd
+          cwd: appRuntimeDir,
+          runtimeDir: appRuntimeDir
         })
       );
       return;

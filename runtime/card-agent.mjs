@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 
 import {
@@ -75,7 +74,7 @@ const runtime = createDefaultLocalAgentRuntime();
 
 export async function detectAgentTargets(options = {}) {
   const detectContext = {
-    cwd: options.cwd || process.env.TUTTI_WORKSPACE_ROOT || process.cwd(),
+    cwd: options.cwd || process.cwd(),
     env: process.env,
     refresh: options.refresh
   };
@@ -140,7 +139,7 @@ export async function generateCards(input) {
       locale,
       agentTargetId: agent.agentTargetId,
       providerId: agent.providerId,
-      cwd: input.cwd
+      runtimeDir: input.runtimeDir
     });
     return {
       ok: true,
@@ -165,7 +164,8 @@ export async function generateCards(input) {
 async function generateCardsWithAgent(input) {
   const timeoutMs = Number.parseInt(process.env.DRAW_TOPIC_AGENT_TIMEOUT_MS || "180000", 10);
   const runId = `draw-topic-${Date.now()}-${crypto.randomUUID()}`;
-  const runDir = await fs.mkdtemp(path.join(os.tmpdir(), "draw-topic-agent-"));
+  await fs.mkdir(input.runtimeDir, { recursive: true });
+  const runDir = await fs.mkdtemp(path.join(input.runtimeDir, "draw-topic-agent-"));
   const prompt = buildAgentPrompt(input.question, input.locale);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -173,7 +173,7 @@ async function generateCardsWithAgent(input) {
     const tuttiContext = await loadTuttiContext({
       agentTargetId: input.agentTargetId,
       runId,
-      cwd: input.cwd || runDir
+      cwd: runDir
     });
     const systemPrompt = [
       "Return only the requested card JSON. Do not include markdown fences.",
