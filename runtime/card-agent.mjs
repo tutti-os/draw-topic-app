@@ -7,7 +7,6 @@ import {
 } from "@tutti-os/agent-acp-kit";
 import {
   loadTuttiAgentCatalog,
-  loadTuttiAgentComposerOptions,
   loadTuttiAgentSkillContext
 } from "@tutti-os/agent-acp-kit/tutti";
 
@@ -181,31 +180,18 @@ async function generateCardsWithAgent(input) {
     ]
       .filter(Boolean)
       .join("\n\n");
-    const permissionMode = tuttiContext.composer?.permissionConfig.modes.find(
-      (mode) => mode.id === tuttiContext.composer.permissionConfig.defaultValue
-    );
     let text = "";
     let sessionId = "";
     let resumeToken = "";
     for await (const event of runtime.run({
       runId,
+      agentTargetId: input.agentTargetId,
       provider: input.providerId,
       runtimeKind: "local-agent",
       runtimeProvider: input.providerId,
       cwd: runDir,
       prompt,
       systemPrompt,
-      model:
-        tuttiContext.composer?.modelConfig.currentValue ||
-        tuttiContext.composer?.modelConfig.defaultValue ||
-        undefined,
-      reasoning:
-        tuttiContext.composer?.reasoningConfig.currentValue ||
-        tuttiContext.composer?.reasoningConfig.defaultValue ||
-        undefined,
-      permission: permissionMode
-        ? { modeId: permissionMode.id, semantic: permissionMode.semantic }
-        : undefined,
       timeoutMs,
       signal: controller.signal,
       skillManifest: tuttiContext.skillManifest
@@ -235,26 +221,12 @@ async function generateCardsWithAgent(input) {
 }
 
 async function loadTuttiContext(input) {
-  const detectContext = {
+  return loadTuttiAgentSkillContext({
+    agentTargetId: input.agentTargetId,
+    agentSessionId: input.runId,
     cwd: input.cwd,
     env: process.env
-  };
-  const [skillContext, composer] = await Promise.all([
-    loadTuttiAgentSkillContext({
-      agentTargetId: input.agentTargetId,
-      agentSessionId: input.runId,
-      cwd: input.cwd,
-      env: process.env
-    }),
-    loadTuttiAgentComposerOptions({
-      runtime,
-      agentTargetId: input.agentTargetId,
-      cwd: input.cwd,
-      env: process.env,
-      detectContext
-    })
-  ]);
-  return { ...skillContext, composer };
+  });
 }
 
 function buildAgentPrompt(question, locale) {
