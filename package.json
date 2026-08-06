@@ -10,9 +10,10 @@
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:runtime": "node scripts/check-runtime.mjs",
     "package:tutti": "node scripts/package-tutti-app.mjs",
+    "check:package-runtime": "node scripts/check-packaged-runtime.mjs",
     "test": "pnpm check:i18n && pnpm check:runtime && pnpm package:tutti"
   },
   "dependencies": {
-    "@tutti-os/agent-acp-kit": "0.5.0"
+    "@tutti-os/agent-acp-kit": "0.7.8"
   }
 }
