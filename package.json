@@ -14,6 +14,6 @@
     "test": "pnpm check:i18n && pnpm check:runtime && pnpm package:tutti"
   },
   "dependencies": {
-    "@tutti-os/agent-acp-kit": "0.7.8"
+    "@tutti-os/agent-acp-kit": "0.7.10"
   }
 }
